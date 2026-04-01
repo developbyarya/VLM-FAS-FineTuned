@@ -1,0 +1,11 @@
+torch>=2.0.0
+torchvision>=0.15.0
+ftfy
+regex
+tqdm
+Pillow>=9.0.0
+numpy>=1.23.0
+scikit-learn>=1.2.0
+pyyaml>=6.0
+git+https://github.com/openai/CLIP.git
+wandb  # optional

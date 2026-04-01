@@ -1,0 +1,127 @@
+# ============================================================
+#  FAS-VLM Configuration
+#  Face Anti-Spoofing with Vision Language Model
+#  Prompt Learning + Tip-Adapter Fine-tuning
+# ============================================================
+
+# --- Model ---
+model:
+  backbone: "ViT-B/16"           # CLIP backbone: ViT-B/16 | ViT-L/14 | RN50 | RN101
+  pretrained: true
+  image_size: 224
+  freeze_backbone: true          # freeze CLIP visual encoder during training
+  freeze_text_encoder: true      # freeze CLIP text encoder during training
+
+# --- Prompt Learning (CoOp-style) ---
+prompt:
+  n_ctx: 16                      # number of learnable context tokens
+  ctx_init: ""                   # "" = random init | "a photo of a" = text init
+  class_token_position: "end"    # "end" | "middle" | "front"
+  csc: false                     # class-specific context (True = per-class context vectors)
+  use_meta_net: true             # whether to use conditional context (CoCoOp-style)
+  meta_net_hidden_dim: 128       # hidden dim of MetaNet (if use_meta_net=True)
+
+# --- Tip-Adapter ---
+tip_adapter:
+  enabled: true
+  mode: "finetune"               # "training_free" | "finetune"
+  alpha: 1.0                     # residual ratio: logits = clip_logits + alpha * adapter_logits
+  beta: 5.5                      # sharpness of adapter similarity (exp(-beta * distance))
+  cache_shots: 16                # number of shots per class to cache (few-shot cache)
+  adapter_lr_multiplier: 10.0    # adapter gets higher LR than prompt learner
+  adapter_hidden_dim: 256        # dim of adapter MLP hidden layer (if use_mlp=True)
+  use_mlp: false                 # False = linear adapter | True = 2-layer MLP
+
+# --- Data ---
+data:
+  train_dir: "data/train"        # folder with subfolders per class
+  val_dir: "data/val"            # folder with subfolders per class (optional)
+  test_dir: "data/test"
+  num_workers: 4
+  pin_memory: true
+  val_split: 0.15                # used if val_dir is not provided
+  cache_features: true           # cache CLIP features to disk to speed up Tip-Adapter
+  cache_dir: "cache"
+
+# --- Augmentation ---
+augmentation:
+  train:
+    random_resized_crop: true
+    crop_scale: [0.8, 1.0]
+    horizontal_flip: true
+    color_jitter: true
+    color_jitter_params: {brightness: 0.4, contrast: 0.4, saturation: 0.4, hue: 0.1}
+    random_grayscale: false
+    grayscale_prob: 0.1
+    gaussian_blur: false
+    blur_prob: 0.1
+    normalize: true
+    # FAS-specific: simulates print/screen artifacts
+    jpeg_compression: true
+    jpeg_quality: [60, 95]
+    random_noise: true
+    noise_std: 0.02
+  val:
+    resize: 256
+    center_crop: 224
+    normalize: true
+
+# --- Training ---
+training:
+  epochs: 30
+  batch_size: 32
+  seed: 42
+  amp: true                      # automatic mixed precision
+  gradient_clip: 1.0
+  eval_freq: 1                   # evaluate every N epochs
+  save_best: true
+  save_dir: "checkpoints"
+  log_dir: "logs"
+  resume: ""                     # path to checkpoint to resume from
+
+# --- Optimizer (Prompt Learner) ---
+optimizer:
+  name: "adamw"                  # "adam" | "adamw" | "sgd"
+  lr: 2.0e-3
+  weight_decay: 5.0e-4
+  betas: [0.9, 0.999]
+
+# --- Optimizer (Tip-Adapter, only for finetune mode) ---
+adapter_optimizer:
+  name: "adamw"
+  lr: 2.0e-4                     # will be multiplied by adapter_lr_multiplier
+  weight_decay: 1.0e-4
+
+# --- LR Scheduler ---
+scheduler:
+  name: "cosine"                 # "cosine" | "step" | "constant"
+  warmup_epochs: 2
+  min_lr: 1.0e-6
+  step_size: 10                  # for StepLR
+  gamma: 0.1                     # for StepLR
+
+# --- Loss ---
+loss:
+  ce_weight: 1.0
+  label_smoothing: 0.1
+  # class weights to handle imbalance (null = auto-compute from train set)
+  class_weights: null
+
+# --- Classes ---
+classes:
+  names:
+    - "realperson"
+    - "fake_printed"
+    - "fake_mask"
+    - "fake_screen"
+    - "fake_mannequin"
+    - "fake_unknown"
+  # label mapping (folder name -> class idx), auto-inferred if null
+  label_map: null
+
+# --- Logging ---
+logging:
+  use_wandb: false
+  wandb_project: "fas-vlm"
+  wandb_entity: ""
+  log_interval: 10               # log every N iterations
